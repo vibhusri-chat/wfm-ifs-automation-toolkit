@@ -20,7 +20,7 @@ VALID_STATUSES = {
 }
 
 
-def validate_tasks(file_path):
+def validate_tasks(file_path, report_path):
     path = Path(file_path)
 
     if not path.is_file():
@@ -29,11 +29,8 @@ def validate_tasks(file_path):
         )
 
     with path.open(
-        "r",
-        encoding="utf-8-sig",
-        newline=""
+        "r", encoding="utf-8-sig", newline=""
     ) as file:
-
         reader = csv.DictReader(file)
 
         if not reader.fieldnames:
@@ -63,29 +60,47 @@ def validate_tasks(file_path):
 
         for column in REQUIRED_COLUMNS:
             if not task.get(column, "").strip():
-                issues.append(
-                    f"Row {row_number}: Missing {column}"
-                )
+                issues.append({
+                    "row": row_number,
+                    "task_id": task_id or "N/A",
+                    "issue": f"Missing {column}"
+                })
 
         if task_id and task_counts[task_id] > 1:
-            issues.append(
-                f"Row {row_number}: Duplicate task ID {task_id}"
-            )
+            issues.append({
+                "row": row_number,
+                "task_id": task_id,
+                "issue": "Duplicate task ID"
+            })
 
         status = task.get("status", "").strip()
 
         if status and status not in VALID_STATUSES:
-            issues.append(
-                f"Row {row_number}: Invalid status {status}"
-            )
+            issues.append({
+                "row": row_number,
+                "task_id": task_id or "N/A",
+                "issue": f"Invalid status: {status}"
+            })
+
+    report = Path(report_path)
+    report.parent.mkdir(parents=True, exist_ok=True)
+
+    with report.open(
+        "w", encoding="utf-8-sig", newline=""
+    ) as file:
+        writer = csv.DictWriter(
+            file,
+            fieldnames=["row", "task_id", "issue"]
+        )
+
+        writer.writeheader()
+        writer.writerows(issues)
 
     print("\nFSM-PSO Task Validation Report")
     print("-" * 40)
-    print(f"Total records: {len(tasks)}")
-    print(f"Total issues : {len(issues)}")
-
-    for issue in issues:
-        print(issue)
+    print(f"Total records : {len(tasks)}")
+    print(f"Total issues  : {len(issues)}")
+    print(f"Report saved  : {report.resolve()}")
 
     return issues
 
@@ -95,15 +110,15 @@ if __name__ == "__main__":
         description="FSM-PSO Task Data Validator"
     )
 
+    parser.add_argument("--input", required=True)
     parser.add_argument(
-        "--input",
-        required=True,
-        help="Input CSV file path"
+        "--report",
+        default="reports/validation_report.csv"
     )
 
     args = parser.parse_args()
 
     try:
-        validate_tasks(args.input)
+        validate_tasks(args.input, args.report)
     except (FileNotFoundError, ValueError, OSError) as error:
         parser.error(str(error))
